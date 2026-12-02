@@ -12,10 +12,12 @@ mkdir -p "$VERI" "$CIKTI" "$ARCH"
 t0=$(date +%s); el(){ echo "[$(( $(date +%s)-t0 )) sn] $*"; }
 
 # 1) arşiv önbelleği (CSV'ler; ham zip'ler saklanmaz)
-if [ ! -d "$ARCH/1d" ] && [ -f "$VERI/arch-csv.tar.gz" ]; then el "arşiv önbellekten açılıyor"; tar -xzf "$VERI/arch-csv.tar.gz" -C "$ARCH"; fi
+# Paylaşılan klasör tek dosyada ~500 MB sınırı koyuyor (2 Aralık 2026): önbellek 400 MB'lık parçalar hâlinde (arch-parca/).
+if [ ! -d "$ARCH/1d" ] && ls "$VERI"/arch-parca/arch-csv.tar.gz.part* >/dev/null 2>&1; then el "arşiv önbellekten açılıyor"; cat "$VERI"/arch-parca/arch-csv.tar.gz.part* | tar -xz -C "$ARCH"
+elif [ ! -d "$ARCH/1d" ] && [ -f "$VERI/arch-csv.tar.gz" ]; then el "arşiv önbellekten açılıyor"; tar -xzf "$VERI/arch-csv.tar.gz" -C "$ARCH"; fi
 el "arşiv güncelleniyor"; node tests/fetch-archive.js --update --conc 24 | grep -v '^  ' || true
 node tests/fetch-metrics.js | grep -v '^  ' || true   # 5 dk OI, long/short, taker (ilk 30 coin)
-node tests/fetch-extra.js | grep -v '^  ' || true     # prim endeksi ve spot 15 dk (ilk 30 coin)
+node --max-old-space-size=6144 tests/fetch-extra.js | grep -v '^  ' || true     # prim endeksi ve spot 15 dk (ilk 30 coin)
 node tests/fetch-bookdepth.js | grep -v '^  ' || true # emir defteri derinliği 15 dk'ya toplanmış (ilk 30 coin, 2023-06'dan)
 rm -rf "$ARCH/zip"
 
@@ -52,5 +54,7 @@ node tests/hata-orneklem.js --out "$CIKTI" --date "$GUN" ${LIVE:+--live "$LIVE"}
 
 # 4) arşiv önbelleğini geri yaz (günde bir; arka planda kesilirse eski kopya kalır)
 el "arşiv önbelleği yazılıyor"
-tar -czf "$VERI/arch-csv.tar.gz.tmp" -C "$ARCH" 1d 1h 15m funding metrics premium15m spot15m depth15m universe.json symbols.json && mv "$VERI/arch-csv.tar.gz.tmp" "$VERI/arch-csv.tar.gz"
+rm -rf "$VERI/arch-parca.tmp"; mkdir -p "$VERI/arch-parca.tmp"
+tar -cz -C "$ARCH" 1d 1h 15m funding metrics premium15m spot15m depth15m universe.json symbols.json | split -b 400M -d -a 2 - "$VERI/arch-parca.tmp/arch-csv.tar.gz.part" \
+  && rm -rf "$VERI/arch-parca" && mv "$VERI/arch-parca.tmp" "$VERI/arch-parca" && rm -f "$VERI/arch-csv.tar.gz"
 el "bitti → $CIKTI/hata-orneklemi-$GUN.md"
